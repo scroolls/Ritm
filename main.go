@@ -19,6 +19,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -146,9 +147,15 @@ func (a *App) persist(s State) error {
 func (a *App) snapshot() State {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	b, _ := json.Marshal(a.state)
-	var s State
-	json.Unmarshal(b, &s)
+	s := a.state
+	s.Expenses = slices.Clone(s.Expenses)
+	s.Payments = slices.Clone(s.Payments)
+	s.Done = slices.Clone(s.Done)
+	s.RevenueDays = slices.Clone(s.RevenueDays)
+	if s.Plan != nil {
+		plan := *s.Plan
+		s.Plan = &plan
+	}
 	return s
 }
 func send(w http.ResponseWriter, code int, v any) {
