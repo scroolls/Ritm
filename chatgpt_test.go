@@ -161,3 +161,40 @@ func TestChatGPTAuthorizationAndInference(t *testing.T) {
 		}
 	}
 }
+
+func TestLogoutDiscardsInFlightOAuthCallback(t *testing.T) {
+	key, publicKey := signingKey(t)
+	id := signedID(t, key, "test-nonce", nil)
+	a := testApp(t)
+	a.auth.discovery = &oidcDoc{
+		Token: "https://auth.openai.com/test/token",
+		JWKS:  "https://auth.openai.com/test/jwks",
+	}
+	a.auth.pending = &oauthAttempt{
+		State: "test-state", Cookie: "test-cookie", Nonce: "test-nonce",
+		Client: "oaiapp_test", Expires: time.Now().Add(time.Minute),
+	}
+	started, finish := make(chan struct{}), make(chan struct{})
+	a.auth.client.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/test/token" {
+			close(started)
+			<-finish
+			return responseJSON(tokenSet{Access: "fixture", ID: id, Type: "Bearer", Scope: "chatgpt.tokens.use.direct", ExpiresIn: 60}), nil
+		}
+		return responseJSON(map[string]any{"keys": []jwk{publicKey}}), nil
+	})
+	done := make(chan int, 1)
+	go func() {
+		r := httptest.NewRequest("GET", "/auth/callback?state=test-state&code=fixture", nil)
+		r.AddCookie(&http.Cookie{Name: "ritm_oauth", Value: "test-cookie"})
+		w := httptest.NewRecorder()
+		a.auth.callback(w, r)
+		done <- w.Code
+	}()
+	<-started
+	w := request(a, "POST", "/api/chatgpt/logout", "{}")
+	close(finish)
+	if code := <-done; w.Code != 200 || code != 303 || a.auth.session != nil {
+		t.Fatalf("logout=%d callback=%d connected=%v", w.Code, code, a.auth.session != nil)
+	}
+}

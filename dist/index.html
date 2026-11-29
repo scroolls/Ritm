@@ -2,19 +2,19 @@
 <html lang="ru">
 <head>
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
- <meta name="theme-color" content="#ef3124"><meta name="description" content="Ритм — AI-помощник владельца кофейни. Расходы, обязательства, сценарный прогноз и понятный план действий в одном интерфейсе.">
- <title>Ритм — бизнес под контролем</title>
+ <meta name="theme-color" content="#ef3124"><meta name="description" content="Учёт выручки и расходов кофейни, календарь платежей и прогноз остатка на 14 дней.">
+ <title>Ритм - учёт финансов кофейни</title>
  <link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css">
  <script src="model.js" defer></script><script src="connections.js" defer></script><script src="business.js" defer></script><script src="finance.js" defer></script><script src="app.js" defer></script>
 </head>
 <body>
 <a href="#main" class="skip">Перейти к содержанию</a>
 <header class="topbar"><div class="top-inner">
- <a class="brand" href="#pulse" aria-label="Ритм — на главную"><span class="brand-icon"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M4 17h6l4-10 5 19 4-12 2 3h3" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>ритм<span class="brand-dot">.</span></span></a>
+ <a class="brand" href="#pulse" aria-label="Ритм - на главную"><span class="brand-icon"><svg viewBox="0 0 32 32" fill="none" aria-hidden="true"><path d="M4 17h6l4-10 5 19 4-12 2 3h3" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span>ритм<span class="brand-dot">.</span></span></a>
  <nav class="nav" aria-label="Основная навигация"><a href="#pulse" data-page="pulse">Пульс бизнеса</a><a href="#analytics" data-page="analytics">Аналитика</a><a href="#payments" data-page="payments">Расходы и платежи</a><a href="#assistant" data-page="assistant">AI-помощник<span class="tiny-dot"></span></a></nav>
  <div class="header-right"><button class="icon-btn notification-btn" aria-label="Ближайшие обязательства" data-go="payments"><svg class="icon"><use href="#i-bell"/></svg><span class="notification-dot"></span></button><button class="avatar" aria-label="О сервисе" data-go="about">ДК</button></div>
 </div></header>
-<main id="main" tabindex="-1"><div class="page-top"><div class="business"><span class="coffee-icon"><svg class="icon"><use href="#i-coffee"/></svg></span><div><strong>Кофейня «Рядом»</strong><span>Кофейня · одна точка</span></div><span class="business-chevron">⌄</span></div><button class="bank-link" id="connect-bank" title="Банк не подключён"><span class="status-dot"></span><span id="bank-label">Подключить счёт</span><svg class="icon"><use href="#i-link"/></svg></button></div>
+<main id="main" tabindex="-1"><div class="page-top"><div class="business"><span class="coffee-icon"><svg class="icon"><use href="#i-coffee"/></svg></span><div><strong>Кофейня "Рядом"</strong><span>Кофейня · одна точка</span></div><span class="business-chevron">⌄</span></div><button class="bank-link" id="connect-bank" title="Банк не подключён"><span class="status-dot"></span><span id="bank-label">Подключить счёт</span><svg class="icon"><use href="#i-link"/></svg></button></div>
 <div id="page-content"></div>
 <footer><span>© 2026 Ритм</span><div><button class="text-btn" data-go="about">О сервисе</button><span class="footer-sep">·</span><span>Финансовый помощник</span></div><span id="runtime-mode">Загрузка данных…</span></footer>
 </main>

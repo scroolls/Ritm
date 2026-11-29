@@ -83,6 +83,9 @@ func TestAlfaReadOnlyAdapterAndSecretIsolation(t *testing.T) {
 	if strings.Contains(status, "bank-test-secret") || strings.Contains(status, "00000000000000000000") {
 		t.Fatal("bank secrets exposed")
 	}
+	if !strings.Contains(request(a, "GET", "/api/health", "").Body.String(), `"bankConnected":true`) {
+		t.Fatal("health did not report the bank connection")
+	}
 	if request(a, "POST", "/api/bank/disconnect", "{}").Code != 200 || a.bank.view.Connected {
 		t.Fatal("bank disconnect failed")
 	}
@@ -92,10 +95,44 @@ func TestAlfaReadOnlyAdapterAndSecretIsolation(t *testing.T) {
 		}
 	}
 }
+
+func TestBankDisconnectDiscardsInFlightConnection(t *testing.T) {
+	a := testApp(t)
+	started, finish := make(chan struct{}), make(chan struct{})
+	a.bank.client.Transport = transportFunc(func(r *http.Request) (*http.Response, error) {
+		close(started)
+		<-finish
+		return responseJSON(map[string]any{"transactions": []any{}}), nil
+	})
+	result := make(chan int, 1)
+	go func() {
+		body := `{"environment":"sandbox","authType":"apikey","token":"test-key-123","account":"00000000000000000000","date":"2026-10-27","consent":true}`
+		result <- request(a, "POST", "/api/bank/connect", body).Code
+	}()
+	<-started
+	disconnected := request(a, "POST", "/api/bank/disconnect", "{}").Code
+	close(finish)
+	if code := <-result; disconnected != 200 || code != 409 || a.bank.snapshot().Connected {
+		t.Fatalf("disconnect=%d connect=%d connected=%v", disconnected, code, a.bank.snapshot().Connected)
+	}
+}
 func TestBankConnectionRequiresConsent(t *testing.T) {
 	a := testApp(t)
 	if request(a, "POST", "/api/bank/connect", `{"environment":"production","authType":"apikey","token":"test-secret","account":"00000000000000000000","date":"2026-10-27","consent":false}`).Code != 400 {
 		t.Fatal("consent missing")
+	}
+}
+
+func TestImportRejectsDuplicateWithinUpload(t *testing.T) {
+	a := testApp(t)
+	row := demoDate + ";Упаковка;Закупки;-250\n"
+	body, err := json.Marshal(map[string]string{"csv": "date;name;category;amount\n" + row + row})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := request(a, "POST", "/api/import", string(body))
+	if w.Code != 409 || len(a.snapshot().Expenses) != 0 {
+		t.Fatalf("import returned %d with state %+v", w.Code, a.snapshot().Expenses)
 	}
 }
 func TestHostAndPasswordProtection(t *testing.T) {

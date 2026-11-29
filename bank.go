@@ -14,7 +14,11 @@ import (
 	"time"
 )
 
-// Read-only Alfa API adapter. Credentials and responses never join the AI context.
+var (
+	accountNumberPattern = regexp.MustCompile(`^\d{20}$`)
+	bankAmountPattern    = regexp.MustCompile(`^\d{1,12}(\.\d{1,2})?$`)
+)
+
 type BankInput struct {
 	Environment string `json:"environment"`
 	AuthType    string `json:"authType"`
@@ -37,10 +41,10 @@ type BankView struct {
 	Updated       string    `json:"updated,omitempty"`
 }
 type BankConnection struct {
-	mu     sync.Mutex
-	config BankInput
-	view   BankView
-	client *http.Client
+	mu         sync.Mutex
+	generation uint64
+	view       BankView
+	client     *http.Client
 }
 
 func newBank() *BankConnection {
@@ -48,7 +52,7 @@ func newBank() *BankConnection {
 }
 func kopecks(n json.Number) (int64, error) {
 	s := string(n)
-	if !regexp.MustCompile(`^\d{1,12}(\.\d{1,2})?$`).MatchString(s) {
+	if !bankAmountPattern.MatchString(s) {
 		return 0, fmt.Errorf("unsupported money value")
 	}
 	parts := strings.Split(s, ".")
@@ -130,29 +134,43 @@ func (a *App) connectBank(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := time.Parse("2006-01-02", c.Date)
-	if !c.Consent || (c.Environment != "sandbox" && c.Environment != "production") || (c.AuthType != "apikey" && c.AuthType != "bearer") || !regexp.MustCompile(`^\d{20}$`).MatchString(c.Account) || len(c.Token) < 8 || len(c.Token) > 8192 || strings.ContainsAny(c.Token, "\r\n") || err != nil || d.After(time.Now().UTC().Add(24*time.Hour)) || d.Year() < 2021 {
+	if !c.Consent || (c.Environment != "sandbox" && c.Environment != "production") || (c.AuthType != "apikey" && c.AuthType != "bearer") || !accountNumberPattern.MatchString(c.Account) || len(c.Token) < 8 || len(c.Token) > 8192 || strings.ContainsAny(c.Token, "\r\n") || err != nil || d.After(time.Now().UTC().Add(24*time.Hour)) || d.Year() < 2021 {
 		fail(w, 400, "Укажите 20 цифр счёта, дату, действующий ключ и разрешение на чтение выписки")
 		return
 	}
+	a.bank.mu.Lock()
+	// A result from an older request must not replace a newer connection or disconnect.
+	a.bank.generation++
+	generation := a.bank.generation
+	a.bank.mu.Unlock()
+
 	v, err := a.bank.fetch(r.Context(), c)
 	if err != nil {
 		fail(w, 502, err.Error())
 		return
 	}
 	a.bank.mu.Lock()
-	a.bank.config = c
+	if a.bank.generation != generation {
+		a.bank.mu.Unlock()
+		fail(w, 409, "Подключение уже изменилось. Обновите состояние счёта.")
+		return
+	}
 	a.bank.view = v
 	a.bank.mu.Unlock()
 	send(w, 200, v)
 }
+func (b *BankConnection) snapshot() BankView {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.view
+}
+
 func (a *App) bankStatus(w http.ResponseWriter, r *http.Request) {
-	a.bank.mu.Lock()
-	defer a.bank.mu.Unlock()
-	send(w, 200, a.bank.view)
+	send(w, 200, a.bank.snapshot())
 }
 func (a *App) disconnectBank(w http.ResponseWriter, r *http.Request) {
 	a.bank.mu.Lock()
-	a.bank.config = BankInput{}
+	a.bank.generation++
 	a.bank.view = BankView{Rows: []BankRow{}}
 	a.bank.mu.Unlock()
 	send(w, 200, map[string]bool{"disconnected": true})
