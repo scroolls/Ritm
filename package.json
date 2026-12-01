@@ -2,6 +2,6 @@
   "name": "ritm",
   "private": true,
   "version": "1.0.0",
-  "scripts": {"test:ui": "node --test tests/ui.test.cjs"},
+  "scripts": {"test:ui": "node --test tests/*.test.cjs"},
   "devDependencies": {"playwright": "1.62.1"}
 }

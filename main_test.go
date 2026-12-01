@@ -29,7 +29,7 @@ func request(a *App, method, path, body string) *httptest.ResponseRecorder {
 	return w
 }
 func TestForecastConservation(t *testing.T) {
-	payments := paymentContext(initialState().Payments)
+	payments := paymentContext(initialState())
 	if payments[0]["date"] != "2026-10-29" || payments[3]["date"] != "2026-11-08" {
 		t.Fatal("ambiguous calendar dates")
 	}
@@ -98,11 +98,11 @@ func TestExpenseValidation(t *testing.T) {
 	cases[4].Name = " "
 	cases[5].Category = "unknown"
 	for _, e := range cases {
-		if validateExpense(e) == nil {
+		if validateExpense(e, initialState().asOf()) == nil {
 			t.Fatalf("accepted invalid: %+v", e)
 		}
 	}
-	if validateExpense(valid) != nil {
+	if validateExpense(valid, initialState().asOf()) != nil {
 		t.Fatal("valid rejected")
 	}
 }

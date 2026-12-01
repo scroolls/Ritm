@@ -3,10 +3,22 @@ const assert=require('node:assert/strict');
 const {chromium}=require('playwright');
 const fs=require('node:fs/promises');
 const path=require('node:path');
-const base=process.env.BASE_URL||'http://127.0.0.1:8080';
-let browser,context,page,errors=[];
-before(async()=>{browser=await chromium.launch({headless:true,...(process.env.BROWSER_CHANNEL?{channel:process.env.BROWSER_CHANNEL}:{})});context=await browser.newContext({viewport:{width:1440,height:1050},reducedMotion:'reduce'});page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));for(let i=0;i<40;i++){try{const r=await fetch(base+'/api/health');if(r.ok)break}catch{}await new Promise(r=>setTimeout(r,250))}await fetch(base+'/api/reset',{method:'POST'});await page.goto(base);await page.locator('.score').waitFor()});
-after(async()=>{if(browser)await browser.close()});
+const {startRitm}=require('./server.cjs');
+let base,server,browser,context,page,errors=[];
+before(async()=>{
+  server=await startRitm('demo');
+  base=server.base;
+  browser=await chromium.launch({headless:true,channel:process.env.BROWSER_CHANNEL});
+  context=await browser.newContext({viewport:{width:1440,height:1050},reducedMotion:'reduce'});
+  page=await context.newPage();
+  page.on('pageerror',e=>errors.push(e.message));
+  await page.goto(base);
+  await page.locator('.score').waitFor();
+});
+after(async()=>{
+  if(browser)await browser.close();
+  if(server)await server.close();
+});
 test('dashboard loads from Go API and all model fields match server calculations',async()=>{assert.match(await page.title(),/Ритм/);assert.equal(await page.locator('#runtime-mode').getAttribute('data-runtime'),'go');for(const n of [7,30,90])for(const uplift of [0,15]){const d=await(await fetch(`${base}/api/dashboard?period=${n}&uplift=${uplift}`)).json();const local=await page.evaluate(({n,uplift})=>RitmModel.dashboard(RitmModel.initial(),n,uplift),{n,uplift});assert.equal(local.revenue,d.revenue);assert.equal(local.profit,d.profit);assert.equal(local.average,d.average);assert.deepEqual(local.forecast,d.forecast);assert.equal(local.gap,d.gap);assert.equal(local.score,d.score)}});
 test('forecast scenario recalculates risk, score, and accessible chart',async()=>{await page.locator('[data-uplift="15"]').click();assert.equal(await page.locator('.score').innerText(),'69,3 / 100');assert.match(await page.locator('.risk-title').innerText(),/под контролем/);assert.match(await page.locator('.chart-container svg').getAttribute('aria-label'),/Отрицательного остатка нет/);await page.locator('[data-uplift="0"]').click();assert.equal(await page.locator('.score').innerText(),'50,7 / 100')});
 test('index explanation opens and closes with keyboard',async()=>{await page.locator('[data-action="score"]').click();assert.equal(await page.locator('#modal').evaluate(e=>e.open),true);assert.match(await page.locator('#modal-body').innerText(),/Запас денег/);await page.keyboard.press('Escape');assert.equal(await page.locator('#modal').evaluate(e=>e.open),false)});

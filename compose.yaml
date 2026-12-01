@@ -2,15 +2,42 @@ services:
   pulse:
     build: .
     ports:
-      - "127.0.0.1:8080:8080"
-    env_file:
-      - path: .env
-        required: false
+      - "127.0.0.1:${RITM_PORT:-8080}:8080"
     environment:
       ADDR: 0.0.0.0:8080
       DATA_FILE: /data/state.json
+      RITM_CONTAINER: "1"
+      RITM_WORKSPACE: "${RITM_WORKSPACE:-demo}"
+      APP_USER: "${APP_USER:-owner}"
+      APP_PASSWORD: "${APP_PASSWORD:-}"
+      PUBLIC_HOST: "${PUBLIC_HOST:-}"
+      AI_PROVIDER: "${AI_PROVIDER:-api}"
+      AI_BASE_URL: "${AI_BASE_URL:-https://api.openai.com/v1}"
+      AI_MODEL: "${AI_MODEL:-}"
+      AI_API_KEY: "${AI_API_KEY:-}"
+      OLLAMA_BASE_URL: "${OLLAMA_BASE_URL:-http://ollama:11434/v1}"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     volumes:
       - pulse-data:/data
+    stop_grace_period: 20s
+    restart: unless-stopped
+  ollama:
+    image: ollama/ollama:0.40.18
+    profiles: [ollama]
+    environment:
+      OLLAMA_NO_CLOUD: "1"
+    volumes:
+      - ollama-models:/root/.ollama
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     restart: unless-stopped
 volumes:
   pulse-data:
+  ollama-models:

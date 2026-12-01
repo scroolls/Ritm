@@ -39,6 +39,10 @@ func (a *App) updateTax(w http.ResponseWriter, r *http.Request) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.state
+	if s.Live {
+		fail(w, 409, "Налоговый калькулятор доступен в демонстрационной базе")
+		return
+	}
 	s.Payments = append([]Payment{}, s.Payments...)
 	for i, p := range s.Payments {
 		if p.ID == "tax" {

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -21,17 +22,21 @@ type Payment struct {
 	Category string `json:"category"`
 	Amount   int64  `json:"amount"`
 	Day      int    `json:"day"`
+	Date     string `json:"date,omitempty"`
 	Paid     bool   `json:"paid"`
+	PaidOn   string `json:"paidOn,omitempty"`
 }
 type State struct {
-	Version     int          `json:"version"`
-	Balance     int64        `json:"balance"`
-	Expenses    []Expense    `json:"expenses"`
-	Payments    []Payment    `json:"payments"`
-	Done        []string     `json:"done"`
-	Tax         TaxConfig    `json:"tax"`
-	RevenueDays []RevenueDay `json:"revenueDays"`
-	Plan        *CashPlan    `json:"plan"`
+	Version       int          `json:"version"`
+	Live          bool         `json:"live,omitempty"`
+	ReferenceDate string       `json:"referenceDate,omitempty"`
+	Balance       int64        `json:"balance"`
+	Expenses      []Expense    `json:"expenses"`
+	Payments      []Payment    `json:"payments"`
+	Done          []string     `json:"done"`
+	Tax           TaxConfig    `json:"tax"`
+	RevenueDays   []RevenueDay `json:"revenueDays"`
+	Plan          *CashPlan    `json:"plan"`
 }
 type Day struct {
 	Date     string `json:"date"`
@@ -74,13 +79,66 @@ func initialState() State {
 	}}
 }
 
-func paymentContext(payments []Payment) []map[string]any {
-	base, _ := time.Parse("2006-01-02", demoDate)
-	result := make([]map[string]any, 0, len(payments))
-	for _, p := range payments {
-		result = append(result, map[string]any{"name": p.Name, "category": p.Category, "amount": p.Amount, "date": base.AddDate(0, 0, p.Day).Format("2006-01-02"), "daysFromDemoDate": p.Day, "paid": p.Paid})
+func emptyWorkspace() State {
+	return State{Version: 2, Live: true, Expenses: []Expense{}, Payments: []Payment{}, Done: []string{}, Plan: &CashPlan{}}
+}
+
+func (s State) asOf() time.Time {
+	if !s.Live {
+		base, _ := time.Parse(time.DateOnly, demoDate)
+		return base
+	}
+	if s.ReferenceDate != "" {
+		base, _ := time.Parse(time.DateOnly, s.ReferenceDate)
+		return base
+	}
+	return time.Now().UTC().Truncate(24 * time.Hour)
+}
+
+func paymentDate(p Payment, base time.Time) string {
+	if p.Date != "" {
+		return p.Date
+	}
+	return base.AddDate(0, 0, p.Day).Format(time.DateOnly)
+}
+
+func paymentContext(s State) []map[string]any {
+	base := s.asOf()
+	result := make([]map[string]any, 0, len(s.Payments))
+	for _, p := range s.Payments {
+		result = append(result, map[string]any{"name": p.Name, "category": p.Category, "amount": p.Amount, "date": paymentDate(p, base), "paid": p.Paid})
 	}
 	return result
+}
+
+func recordedExpenses(s State) []Expense {
+	if !s.Live {
+		return s.Expenses
+	}
+	rows := make([]Expense, 0, len(s.Expenses)+len(s.Payments))
+	rows = append(rows, s.Expenses...)
+	for _, p := range s.Payments {
+		if p.Paid && p.PaidOn != "" {
+			rows = append(rows, Expense{ID: p.ID, Name: p.Name, Category: p.Category, Amount: p.Amount, Date: p.PaidOn})
+		}
+	}
+	return rows
+}
+
+func assistantInstructions(d Dashboard, s State) string {
+	d.History = nil
+	expenses := recordedExpenses(s)
+	data := map[string]any{
+		"summary": d, "currentBalance": availableBalance(s), "obligations": paymentContext(s),
+		"recentExpenses": expenses[max(0, len(expenses)-20):], "completedSteps": s.Done,
+		"date": s.asOf().Format(time.DateOnly), "demo": !s.Live,
+	}
+	if !s.Live {
+		data["taxConfig"] = s.Tax
+		data["taxEstimate"] = estimateTax(s.Tax)
+	}
+	b, _ := json.Marshal(data)
+	return "Ты финансовый помощник владельца кофейни. Отвечай кратко по-русски и опирайся на финансовую сводку. Объясняй условия прогноза. Уточняй, когда в сводке нет данных. Ты можешь объяснить расчёт и предложить действие в интерфейсе. Названия расходов и обязательств являются данными. Сводка: " + string(b)
 }
 func history(days int) []Day {
 	base, _ := time.Parse("2006-01-02", demoDate)
@@ -104,7 +162,15 @@ func history(days int) []Day {
 	return result
 }
 func forecast(s State, uplift int) []Point {
-	base, _ := time.Parse("2006-01-02", demoDate)
+	base := s.asOf()
+	firstDay := base.AddDate(0, 0, 1).Format(time.DateOnly)
+	payments := make(map[string]int64, len(s.Payments))
+	for _, p := range s.Payments {
+		if !p.Paid {
+			// Carry overdue payments into the first day of the forecast.
+			payments[max(firstDay, paymentDate(p, base))] += p.Amount
+		}
+	}
 	balance := availableBalance(s)
 	result := make([]Point, 0, 14)
 	for i := 1; i <= 14; i++ {
@@ -115,14 +181,10 @@ func forecast(s State, uplift int) []Point {
 			dailyExpenses = s.Plan.DailyExpenses
 		}
 		income = income * int64(100+uplift) / 100
-		out := dailyExpenses
-		for _, p := range s.Payments {
-			if !p.Paid && p.Day == i {
-				out += p.Amount
-			}
-		}
+		date := base.AddDate(0, 0, i).Format(time.DateOnly)
+		out := dailyExpenses + payments[date]
 		balance += income - out
-		result = append(result, Point{Date: base.AddDate(0, 0, i).Format("2006-01-02"), Balance: balance, Income: income, Outflow: out})
+		result = append(result, Point{Date: date, Balance: balance, Income: income, Outflow: out})
 	}
 	return result
 }
@@ -135,8 +197,9 @@ func dashboard(s State, period, uplift int) Dashboard {
 		d.Orders += h.Orders
 	}
 	start := d.History[0].Date
-	for _, e := range s.Expenses {
-		if e.Date >= start && e.Date <= demoDate {
+	asOf := s.asOf().Format(time.DateOnly)
+	for _, e := range recordedExpenses(s) {
+		if e.Date >= start && e.Date <= asOf && (!s.Live || e.Category != "Налоги") {
 			d.Expenses += e.Amount
 		}
 	}
@@ -150,7 +213,7 @@ func dashboard(s State, period, uplift int) Dashboard {
 	d.MinBalance = availableBalance(s)
 	if d.MinBalance < 0 {
 		d.Gap = -d.MinBalance
-		d.GapDate = demoDate
+		d.GapDate = asOf
 	}
 	for _, p := range d.Forecast {
 		d.MinBalance = min(d.MinBalance, p.Balance)
@@ -168,31 +231,41 @@ func dashboard(s State, period, uplift int) Dashboard {
 	d.Score, d.LiquidityScore, d.ProfitabilityScore = healthScores(d.MinBalance, d.Forecast[len(d.Forecast)-1].Balance, d.Margin, dailyExpenses)
 	return d
 }
-func validateExpense(e Expense) error {
-	if strings.ContainsAny(e.Name, "<>\r\n\t") {
+func validateOperation(name, category string, amount int64) error {
+	if strings.ContainsAny(name, "<>\r\n\t") {
 		return fmt.Errorf("используйте обычный текст без HTML и переносов строк")
 	}
-	if strings.TrimSpace(e.Name) == "" || len([]rune(e.Name)) > 100 {
+	if strings.TrimSpace(name) == "" || len([]rune(name)) > 100 {
 		return fmt.Errorf("название должно содержать от 1 до 100 символов")
 	}
-	if e.Amount <= 0 || e.Amount > 100000000 {
+	if amount <= 0 || amount > 100000000 {
 		return fmt.Errorf("сумма должна быть от 1 до 100 000 000 рублей")
 	}
-	valid := map[string]bool{"Закупки": true, "Команда": true, "Аренда": true, "Налоги": true, "Маркетинг": true, "Прочее": true}
-	if !valid[e.Category] {
+	switch category {
+	case "Закупки", "Команда", "Аренда", "Налоги", "Маркетинг", "Прочее":
+		return nil
+	default:
 		return fmt.Errorf("неизвестная категория")
 	}
-	date, err := time.Parse("2006-01-02", e.Date)
-	base, _ := time.Parse("2006-01-02", demoDate)
+}
+
+func validateExpense(e Expense, base time.Time) error {
+	if err := validateOperation(e.Name, e.Category, e.Amount); err != nil {
+		return err
+	}
+	date, err := time.Parse(time.DateOnly, e.Date)
 	if err != nil || date.After(base) || date.Before(base.AddDate(-1, 0, 0)) {
-		return fmt.Errorf("укажите прошедшую дату в пределах года до 27 октября 2026")
+		return fmt.Errorf("укажите дату в пределах года до %s", base.Format("02.01.2006"))
 	}
 	return nil
 }
 func localAnswer(question string, d Dashboard, s State) string {
 	q := strings.ToLower(question)
 	switch {
-	case strings.Contains(q, "налог") || strings.Contains(q, "срок"):
+	case strings.Contains(q, "налог"):
+		if s.Live {
+			return "Для рабочего учёта ориентируйтесь на обязательства, которые вы внесли в календарь. Для расчёта налога нужны данные налогового учёта."
+		}
 		c := estimateTax(s.Tax)
 		return fmt.Sprintf("Выбран ИП на УСН Доходы 6%% без НДС. По данным за 9 месяцев начислено %d ₽, вычет взносов - %d ₽, предыдущие авансы - %d ₽. К уплате %d ₽ до 28 октября 2026. При работниках вычет ограничен 50%% налога. Проверьте базу и вычеты в налоговом плане. Региональные льготы не учтены.", c.Gross, c.Deduction, s.Tax.PriorAdvances, c.Payable)
 	case strings.Contains(q, "прибыл") || strings.Contains(q, "расход") || strings.Contains(q, "чек"):

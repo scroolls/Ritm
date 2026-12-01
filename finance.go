@@ -1,8 +1,11 @@
 package main
 
 import (
+	"crypto/rand"
 	"math"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -19,17 +22,31 @@ type CashPlan struct {
 
 func adjustedHistory(s State, period int) []Day {
 	rows := history(period)
+	if s.Live {
+		base := s.asOf()
+		for i := range rows {
+			rows[i] = Day{Date: base.AddDate(0, 0, i-period+1).Format(time.DateOnly)}
+		}
+	}
+	revenue := make(map[string]RevenueDay, len(s.RevenueDays))
+	for _, day := range s.RevenueDays {
+		revenue[day.Date] = day
+	}
 	for i := range rows {
-		for _, v := range s.RevenueDays {
-			if rows[i].Date == v.Date {
-				rows[i].Revenue, rows[i].Refunds, rows[i].Orders = v.Amount, 0, v.Orders
-			}
+		if v, ok := revenue[rows[i].Date]; ok {
+			rows[i].Revenue, rows[i].Refunds, rows[i].Orders = v.Amount, 0, v.Orders
 		}
 	}
 	return rows
 }
 func revenueAdjustment(s State) int64 {
 	var delta int64
+	if s.Live {
+		for _, day := range s.RevenueDays {
+			delta += day.Amount
+		}
+		return delta
+	}
 	for _, h := range history(90) {
 		for _, v := range s.RevenueDays {
 			if v.Date == h.Date {
@@ -64,15 +81,15 @@ func (a *App) updateRevenue(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &v) {
 		return
 	}
-	date, err := time.Parse("2006-01-02", v.Date)
-	base, _ := time.Parse("2006-01-02", demoDate)
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.state
+	date, err := time.Parse(time.DateOnly, v.Date)
+	base := s.asOf()
 	if err != nil || date.After(base) || date.Before(base.AddDate(0, 0, -89)) || v.Amount < 0 || v.Amount > 100000000 || v.Orders < 0 || v.Orders > 1000000 || (v.Amount > 0 && v.Orders == 0) || (v.Amount == 0 && v.Orders != 0) {
 		fail(w, 400, "Проверьте дату, выручку и число покупок. При нулевой выручке укажите ноль покупок.")
 		return
 	}
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	s := a.state
 	s.RevenueDays = append([]RevenueDay{}, s.RevenueDays...)
 	found := false
 	for i, day := range s.RevenueDays {
@@ -121,21 +138,66 @@ func (a *App) updateCashPlan(w http.ResponseWriter, r *http.Request) {
 	send(w, 200, dashboard(s, 30, 0))
 }
 
-func (a *App) updatePayment(w http.ResponseWriter, r *http.Request) {
-	var v struct {
-		Amount int64 `json:"amount"`
-		Day    int   `json:"day"`
+func paymentInRange(date string, base time.Time) bool {
+	due, err := time.Parse(time.DateOnly, date)
+	return err == nil && !due.Before(base) && !due.After(base.AddDate(0, 0, 90))
+}
+
+func (a *App) addPayment(w http.ResponseWriter, r *http.Request) {
+	var payment struct {
+		Name     string `json:"name"`
+		Category string `json:"category"`
+		Amount   int64  `json:"amount"`
+		Date     string `json:"date"`
 	}
-	if !decode(w, r, &v) {
+	if !decode(w, r, &payment) {
 		return
 	}
-	if v.Amount <= 0 || v.Amount > 100000000 || v.Day < 1 || v.Day > 90 {
-		fail(w, 400, "Укажите положительную сумму и дату в пределах следующих 90 дней.")
+	payment.Name = strings.TrimSpace(payment.Name)
+	if err := validateOperation(payment.Name, payment.Category, payment.Amount); err != nil {
+		fail(w, 400, err.Error())
 		return
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	s := a.state
+	if !paymentInRange(payment.Date, s.asOf()) {
+		fail(w, 400, "Укажите дату в пределах следующих 90 дней")
+		return
+	}
+	if len(s.Payments) >= 10000 {
+		fail(w, 400, "Лимит записей достигнут")
+		return
+	}
+	p := Payment{ID: rand.Text(), Name: payment.Name, Category: payment.Category, Amount: payment.Amount, Date: payment.Date}
+	s.Payments = append(slices.Clone(s.Payments), p)
+	if err := a.persist(s); err != nil {
+		fail(w, 500, "Не удалось сохранить платёж")
+		return
+	}
+	send(w, 201, p)
+}
+
+func (a *App) updatePayment(w http.ResponseWriter, r *http.Request) {
+	var v struct {
+		Amount int64  `json:"amount"`
+		Day    int    `json:"day"`
+		Date   string `json:"date"`
+	}
+	if !decode(w, r, &v) {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	s := a.state
+	validDate := v.Day == 0 && paymentInRange(v.Date, s.asOf())
+	if !s.Live && v.Date == "" {
+		validDate = v.Day >= 1 && v.Day <= 90
+	}
+	if v.Amount <= 0 || v.Amount > 100000000 || !validDate {
+		fail(w, 400, "Укажите положительную сумму и дату в пределах следующих 90 дней.")
+		return
+	}
 	s.Payments = append([]Payment{}, s.Payments...)
 	for i, p := range s.Payments {
 		if p.ID != r.PathValue("id") {
@@ -151,6 +213,11 @@ func (a *App) updatePayment(w http.ResponseWriter, r *http.Request) {
 		}
 		s.Payments[i].Amount = v.Amount
 		s.Payments[i].Day = v.Day
+		s.Payments[i].Date = v.Date
+		if !s.Live && v.Date != "" {
+			due, _ := time.Parse(time.DateOnly, v.Date)
+			s.Payments[i].Day = int(due.Sub(s.asOf()).Hours() / 24)
+		}
 		if a.persist(s) != nil {
 			fail(w, 500, "Не удалось сохранить платёж")
 			return
