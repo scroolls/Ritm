@@ -48,6 +48,18 @@ jobs:
             --data '{"name":"Container smoke test","category":"Прочее","amount":42,"date":"2026-10-27"}'
           docker compose up -d --force-recreate --wait --wait-timeout 60 pulse
           curl --fail --silent http://127.0.0.1:18081/api/state | jq -e '.expenses[0].amount == 42'
+      - name: Check runtime image inputs
+        run: |
+          image=$(docker compose images -q pulse)
+          docker image inspect --format '{{json .Config.Env}}' "$image" |
+            jq -e 'all(.[]; test("^(API_KEY|APP_PASSWORD|AI_API_KEY)=.+") | not)'
+          docker run --rm --network none --entrypoint /bin/sh "$image" -ec '
+            test ! -e /src
+            test ! -e /data/state.json
+            test ! -e /.env
+            envfiles=$(find /usr/local /data -type f -name ".env*" -print)
+            test -z "$envfiles"
+          '
       - name: Show logs
         if: failure()
         run: docker compose logs --no-color
