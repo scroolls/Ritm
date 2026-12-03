@@ -40,7 +40,7 @@ test('product page describes the bank connection and CSV import', async () => {
   assert.match(content, /CSV/);
   assert.doesNotMatch(content, /StockHold/);
 });
-test('mobile and tablet pages have no horizontal overflow',async()=>{for(const width of [360,390,768,1024]){await page.setViewportSize({width,height:900});for(const hash of ['pulse','analytics','payments','assistant','about']){await page.goto(base+'/#'+hash);await page.waitForFunction(()=>document.querySelector('#runtime-mode')?.dataset.runtime==='go');const size=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:innerWidth}));assert.ok(size.scroll<=size.width+1,`${width}/${hash}: ${size.scroll}`)}}});
+test('mobile and tablet pages have no horizontal overflow',async()=>{for(const width of [320,360,390,768,1024]){await page.setViewportSize({width,height:900});for(const hash of ['pulse','analytics','payments','assistant','about']){await page.goto(base+'/#'+hash);await page.waitForFunction(()=>document.querySelector('#runtime-mode')?.dataset.runtime==='go');const size=await page.evaluate(()=>({scroll:document.documentElement.scrollWidth,width:innerWidth}));assert.ok(size.scroll<=size.width+1,`${width}/${hash}: ${size.scroll}`)}}});
 test('mobile primary actions remain accessible and modal fits viewport',async()=>{await page.setViewportSize({width:390,height:844});await page.goto(base+'/#payments');await page.locator('[data-action="expense"]').click();const box=await page.locator('#modal').boundingBox();assert.ok(box.x>=0&&box.x+box.width<=390);await page.keyboard.press('Escape');await page.setViewportSize({width:1440,height:1050})});
 test('no unhandled JavaScript errors',async()=>assert.deepEqual(errors,[]));
 

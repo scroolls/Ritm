@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
- <meta name="theme-color" content="#ffffff"><meta name="description" content="Учёт выручки и расходов кофейни, календарь платежей и прогноз остатка на 14 дней.">
+ <meta name="theme-color" content="#faf9f6"><meta name="description" content="Учёт выручки и расходов кофейни, календарь платежей и прогноз остатка на 14 дней.">
  <title>Ритм - учёт финансов кофейни</title>
  <link rel="icon" href="icon.svg" type="image/svg+xml"><link rel="stylesheet" href="styles.css">
  <script src="model.js" defer></script><script src="connections.js" defer></script><script src="business.js" defer></script><script src="finance.js" defer></script><script src="app.js" defer></script>
@@ -12,8 +12,9 @@
 <header class="topbar"><div class="top-inner">
  <a class="brand" href="#pulse" aria-label="Ритм, на главную">Ритм</a>
  <nav class="nav" aria-label="Основная навигация"><a href="#pulse" data-page="pulse">Обзор</a><a href="#analytics" data-page="analytics">Аналитика</a><a href="#payments" data-page="payments">Расходы и платежи</a><a href="#assistant" data-page="assistant">Помощник</a></nav>
+ <div class="workspace-controls"><span class="business" id="workspace-title"></span><button class="bank-link" id="connect-bank" title="Банк не подключён" disabled><span id="bank-label">Подключить счёт</span></button></div>
 </div></header>
-<main id="main" tabindex="-1"><div class="page-top"><span class="business" id="workspace-title"></span><button class="bank-link" id="connect-bank" title="Банк не подключён" disabled><span id="bank-label">Подключить счёт</span></button></div>
+<main id="main" tabindex="-1">
 <div id="page-content"><p class="empty" role="status">Загружаем финансовые данные…</p></div>
 <footer><button class="text-btn" data-go="about">О сервисе</button><span id="runtime-mode">Загрузка данных…</span></footer>
 </main>
