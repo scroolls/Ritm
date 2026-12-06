@@ -48,8 +48,8 @@ function chartGrid(axis, left, right, y, showZero=false){
   const rows=[];
   for(let value=axis.low;value<=axis.high;value+=axis.step){
     const zero=showZero&&value===0;
-    rows.push(`<line x1="${left}" x2="${right}" y1="${y(value)}" y2="${y(value)}"
-      stroke="${zero?'#b4bab7':'#e2e4e3'}" ${zero?'stroke-dasharray="4 4"':''}/>
+    rows.push(`${zero?`<line x1="${left}" x2="${right}" y1="${y(value)}" y2="${y(value)}"
+      stroke="var(--muted)" stroke-dasharray="4 4" opacity=".55"/>`:''}
       <text x="${left-8}" y="${y(value)+3}" text-anchor="end">${labels.format(value)}</text>`);
   }
   return rows.join('');
@@ -67,7 +67,7 @@ function forecastSVG(d){
   return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="Прогноз остатка на 14 дней. ${d.gap?'Максимальная нехватка '+money(d.gap):'Отрицательного остатка нет'}">
     ${chartGrid(axis,left,right,y,true)}
     <path d="${path}" fill="none" stroke="var(--accent)" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
-    ${values.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="${i===0||i===14?4:2.5}" fill="#fff" stroke="var(--accent)" stroke-width="1.6">
+    ${values.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="${i===0||i===14?4:2.5}" fill="var(--background)" stroke="var(--accent)" stroke-width="1.6">
       <title>${label(i)}: ${money(v)}</title></circle>`).join('')}
     ${gapIndex>=0?`<line x1="${x(gapIndex)}" y1="${top}" x2="${x(gapIndex)}" y2="${bottom}" stroke="var(--accent)" stroke-dasharray="3 4" opacity=".4"/>
       <text x="${Math.min(width-155,x(gapIndex)+8)}" y="18" text-anchor="start" class="risk-marker">Риск кассового разрыва</text>`:''}
@@ -222,19 +222,19 @@ function messageHTML(message){
     ${message.role==='assistant'?`<div class="message-mode">${modes[message.mode]||modes.rules}</div>`:''}
   </div></div>`;
 }
-function assistant(d){
-  const opening=aiConfigured?'Напишите вопрос о текущих показателях.':'Выберите вопрос для разбора по правилам или подключите модель.';
+function assistant(){
+  const opening='Задайте вопрос о выручке, расходах или платежах.';
   const questions=['Как избежать кассового разрыва?','Какие расходы влияют на прибыль?','Как учитывать налоги и сроки?','Составь план действий на неделю'];
-  return head('Финансовый помощник','Вопросы о выручке, расходах и платежах.','none')+`
+  return head('Финансовый помощник','','none')+`
     <div class="chat-layout">
       <section class="chat-card" aria-label="Чат">
-        <div class="chat-top"><span>${aiConfigured?providerName():'Модель не подключена'}</span><button class="btn secondary" data-action="ai-settings">Настройки модели</button></div>
+        <div class="chat-top"><span>${aiConfigured?providerName():'Разбор по правилам'}</span><button class="btn secondary" data-action="ai-settings">Настройки модели</button></div>
         <div class="messages" id="messages" aria-live="polite" aria-label="Переписка с помощником">${chatMessages.length?chatMessages.map(messageHTML).join(''):`<p class="empty">${opening}</p>`}</div>
         <form class="chat-form" id="chat-form"><textarea id="chat-input" rows="2" maxlength="2000" placeholder="Ваш вопрос" aria-label="Ваш вопрос" required></textarea>
           <button class="btn primary send-btn" type="submit" aria-label="Отправить сообщение" ${busy?'disabled':''}>Отправить</button></form>
       </section>
       <aside class="chat-side">
-        <section class="section-block"><h2>Частые вопросы</h2><div class="prompt-list">${questions.map(q=>`<button class="prompt-btn" data-ask="${q}" ${busy?'disabled':''}>${q}</button>`).join('')}</div></section>
+        <section class="section-block"><h2>Частые вопросы</h2><div class="prompt-list">${questions.map(q=>`<button class="prompt-btn" data-ask="${q}" ${busy?'disabled':''}><span>${q}</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>`).join('')}</div></section>
         <section class="section-block"><h2>Финансовая сводка</h2>
           <div class="context-row"><span>Текущий остаток</span><strong>${money(available())}</strong></div>
           <div class="context-row"><span>Обязательства</span><strong>${state.payments.filter(p=>!p.paid).length}</strong></div>
@@ -251,7 +251,7 @@ function about(){
         <button class="btn secondary" data-finance="plan">Финансовый план</button></section>
       <section class="section-block"><h2>Подключения</h2><p>Выписка доступна через Alfa API. Помощник поддерживает ChatGPT, Ollama и совместимые API.</p>
         <button class="btn secondary" data-business="bank">Подключить счёт</button></section>
-      ${state.live?'':`<section class="section-block"><h2>Данные примера</h2><p>Восстановите исходные значения кофейни «Рядом».</p>
+      ${state.live?'':`<section class="section-block"><h2>Данные примера</h2><p>Восстановите исходные данные кофейни Рядом.</p>
         <button class="btn secondary" data-action="reset">Восстановить исходные данные</button></section>`}
     </div>`;
 }
@@ -259,14 +259,14 @@ function about(){
 function render(){
   if(!ready)return;
   const d=M.dashboard(state,period,uplift);
-  const content={pulse:()=>pulse(d),analytics:()=>analytics(d),payments,assistant:()=>assistant(d),about};
+  const content={pulse:()=>pulse(d),analytics:()=>analytics(d),payments,assistant,about};
   $('#page-content').innerHTML=`<div class="page-enter">${(content[page]||content.pulse)()}</div>`;
   document.querySelectorAll('.nav a').forEach(a=>{
     if(a.dataset.page===page)a.setAttribute('aria-current','page');
     else a.removeAttribute('aria-current');
   });
   document.title=({pulse:'Обзор финансов',analytics:'Аналитика',payments:'Расходы и платежи',assistant:'Финансовый помощник',about:'О сервисе'}[page])+' - Ритм';
-  $('#workspace-title').textContent=state.live?'Рабочий учёт':'Кофейня «Рядом» · пример';
+  $('#workspace-title').textContent=state.live?'Рабочий учёт':'Кофейня Рядом';
   $('#runtime-mode').dataset.runtime=online?'go':'browser';
   $('#runtime-mode').textContent=online?'Изменения сохраняются на сервере':'Изменения сохраняются в браузере';
   if(page==='assistant')scrollChat();
@@ -294,7 +294,7 @@ function payModal(id){
   const payment=state.payments.find(p=>p.id===id);
   if(!payment||payment.paid)return;
   modal('Учесть оплату',`
-    <p>Отметить «${esc(payment.name)}» на сумму <b>${money(payment.amount)}</b> как оплаченное обязательство?</p>
+    <p>Отметить платёж <b>${esc(payment.name)}</b> на сумму <b>${money(payment.amount)}</b> как оплаченный?</p>
     <p>Остаток уменьшится, а платёж исчезнет из прогноза. Ритм не отправляет деньги.</p>
     ${state.live?`<p>Расход попадёт в журнал за ${date(referenceDate())}. Если операция уже внесена вручную, удалите её из журнала.</p>`:''}
     <div class="modal-actions"><button class="btn soft" data-action="close">Отмена</button>
